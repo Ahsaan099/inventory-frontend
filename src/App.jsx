@@ -6,14 +6,17 @@ function api(path, opts = {}) {
   return fetch(`${API}${path}`, {
     headers: { "Content-Type": "application/json" },
     ...opts,
-  }).then((r) => r.json());
+  }).then((r) => {
+    if (!r.ok) throw new Error("API Error");
+    return r.json();
+  });
 }
 
 const TABS = ["Dashboard", "Products", "Categories", "Stock"];
 
 export default function App() {
   const [tab, setTab] = useState("Dashboard");
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useState({ total_products: 0, total_value: 0, low_stock: 0, categories: 0 });
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
@@ -41,9 +44,8 @@ export default function App() {
   const loadCategories = useCallback(() =>
     api("/api/categories").then(setCategories).catch(() => {}), []);
 
-  useEffect(() => { loadStats(); loadCategories(); }, [loadStats, loadCategories]);
-  useEffect(() => { if (tab === "Products") loadProducts(); }, [tab, loadProducts]);
-  useEffect(() => { if (tab === "Dashboard") { loadStats(); loadProducts(); } }, [tab]);
+  useEffect(() => { loadStats(); loadCategories(); loadProducts(); }, [loadStats, loadCategories, loadProducts]);
+  useEffect(() => { if (tab === "Products" || tab === "Dashboard" || tab === "Stock") loadProducts(); }, [tab, loadProducts]);
 
   async function saveProduct(data) {
     setLoading(true);
@@ -133,7 +135,7 @@ export default function App() {
 
       <main style={{ maxWidth: 1200, margin: "0 auto", padding: "2rem" }}>
 
-        {/* ── DASHBOARD ─────────────────────────────────────────────── */}
+        {/* DASHBOARD */}
         {tab === "Dashboard" && (
           <div>
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 1.5rem" }}>Dashboard</h1>
@@ -167,7 +169,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ── PRODUCTS ──────────────────────────────────────────────── */}
+        {/* PRODUCTS */}
         {tab === "Products" && (
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
@@ -192,7 +194,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ── CATEGORIES ────────────────────────────────────────────── */}
+        {/* CATEGORIES */}
         {tab === "Categories" && (
           <div>
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 1.5rem" }}>Categories</h1>
@@ -200,11 +202,11 @@ export default function App() {
           </div>
         )}
 
-        {/* ── STOCK ─────────────────────────────────────────────────── */}
+        {/* STOCK */}
         {tab === "Stock" && (
           <div>
             <h1 style={{ fontSize: 24, fontWeight: 700, margin: "0 0 1.5rem" }}>Stock Movement</h1>
-            <p style={{ color: "#555", fontSize: 14 }}>Select a product from the Products tab to adjust stock. Quick select below:</p>
+            <p style={{ color: "#555", fontSize: 14 }}>Select a product to adjust stock:</p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12, marginTop: 16 }}>
               {products.map(p => (
                 <div key={p.id} style={{ border: "1px solid #e5e5e5", borderRadius: 8, padding: "1rem" }}>
@@ -219,23 +221,17 @@ export default function App() {
                 </div>
               ))}
             </div>
-            {products.length === 0 && (
-              <div style={{ textAlign: "center", color: "#888", marginTop: 60 }}>
-                No products yet. Add products first.
-              </div>
-            )}
           </div>
         )}
       </main>
 
-      {/* Product Modal */}
+      {/* Modals */}
       {modal !== null && (
         <Modal title={modal.id ? "Edit Product" : "Add Product"} onClose={() => setModal(null)}>
           <ProductForm data={modal} categories={categories} onSave={saveProduct} loading={loading} />
         </Modal>
       )}
 
-      {/* Stock Modal */}
       {stockModal && (
         <Modal title={`Adjust Stock — ${stockModal.name}`} onClose={() => setStockModal(null)}>
           <StockForm product={stockModal} onSave={doStockMovement} loading={loading} />
@@ -273,10 +269,7 @@ function Table({ data, categories, onEdit, onDelete, onStock, minimal }) {
               </td>
               <td style={{ padding: "10px 12px" }}>${Number(p.price).toFixed(2)}</td>
               <td style={{ padding: "10px 12px" }}>
-                <span style={{
-                  fontWeight: 700,
-                  color: p.quantity <= p.min_stock ? "#dc2626" : "#16a34a"
-                }}>{p.quantity}</span>
+                <span style={{ fontWeight: 700, color: p.quantity <= p.min_stock ? "#dc2626" : "#16a34a" }}>{p.quantity}</span>
               </td>
               <td style={{ padding: "10px 12px", color: "#888" }}>{p.min_stock}</td>
               {!minimal && (
@@ -307,7 +300,6 @@ function CategoriesPanel({ categories, onAdd, onDelete }) {
             value={name} onChange={(e) => setName(e.target.value)}
             placeholder="Category name"
             style={{ ...inputStyle, marginBottom: 10 }}
-            onKeyDown={(e) => { if (e.key === "Enter" && name) { onAdd(name); setName(""); } }}
           />
           <button style={{ ...btnStyle, width: "100%" }} onClick={() => { if (name) { onAdd(name); setName(""); } }}>
             Add Category
@@ -317,12 +309,11 @@ function CategoriesPanel({ categories, onAdd, onDelete }) {
       <div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {categories.map(c => (
-            <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", border: "1px solid #e5e5e5", borderRadius: 8 }}>
+            <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 166px", paddingLeft: 16, paddingRight: 16, border: "1px solid #e5e5e5", borderRadius: 8 }}>
               <span style={{ fontWeight: 500 }}>{c.name}</span>
               <button onClick={() => onDelete(c.id)} style={smallBtn("#fee2e2", "#dc2626")}>Delete</button>
             </div>
           ))}
-          {categories.length === 0 && <div style={{ color: "#888", fontSize: 14 }}>No categories yet.</div>}
         </div>
       </div>
     </div>
@@ -340,12 +331,12 @@ function ProductForm({ data, categories, onSave, loading }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div>
         <label style={labelStyle}>Product Name *</label>
-        <input value={form.name} onChange={set("name")} placeholder="e.g. iPhone 15 Pro" style={inputStyle} />
+        <input value={form.name} onChange={set("name")} placeholder="e.g. iPhone" style={inputStyle} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>
           <label style={labelStyle}>SKU</label>
-          <input value={form.sku} onChange={set("sku")} placeholder="e.g. IPH-15P-256" style={inputStyle} />
+          <input value={form.sku} onChange={set("sku")} placeholder="e.g. SKU123" style={inputStyle} />
         </div>
         <div>
           <label style={labelStyle}>Category</label>
@@ -358,7 +349,7 @@ function ProductForm({ data, categories, onSave, loading }) {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
         <div>
           <label style={labelStyle}>Price ($)</label>
-          <input type="number" step="0.01" value={form.price} onChange={set("price")} placeholder="0.00" style={inputStyle} />
+          <input type="number" step="0.01" value={form.price} onChange={set("price")} style={inputStyle} />
         </div>
         {!data.id && (
           <div>
@@ -372,7 +363,7 @@ function ProductForm({ data, categories, onSave, loading }) {
         </div>
       </div>
       <button style={{ ...btnStyle, marginTop: 8 }} onClick={() => onSave(form)} disabled={loading || !form.name}>
-        {loading ? "Saving..." : data.id ? "Update Product" : "Add Product"}
+        {loading ? "Saving..." : "Save Product"}
       </button>
     </div>
   );
@@ -383,32 +374,22 @@ function StockForm({ product, onSave, loading }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ background: "#f9f9f9", borderRadius: 8, padding: "12px 16px", fontSize: 14 }}>
+      <div style={{ background: "#f9f9f9", borderRadius: 8, padding: "12px 16px" }}>
         Current stock: <strong>{product.quantity} units</strong>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div>
-          <label style={labelStyle}>Movement Type</label>
           <select value={form.type} onChange={set("type")} style={inputStyle}>
-            <option value="IN">Stock IN (Add)</option>
-            <option value="OUT">Stock OUT (Remove)</option>
+            <option value="IN">Stock IN</option>
+            <option value="OUT">Stock OUT</option>
           </select>
         </div>
         <div>
-          <label style={labelStyle}>Quantity *</label>
-          <input type="number" min="1" value={form.quantity} onChange={set("quantity")} placeholder="0" style={inputStyle} />
+          <input type="number" value={form.quantity} onChange={set("quantity")} placeholder="Quantity" style={inputStyle} />
         </div>
       </div>
-      <div>
-        <label style={labelStyle}>Note (optional)</label>
-        <input value={form.note} onChange={set("note")} placeholder="e.g. Purchase order #123" style={inputStyle} />
-      </div>
-      <button
-        style={{ ...btnStyle, background: form.type === "OUT" ? "#dc2626" : "#111", marginTop: 8 }}
-        onClick={() => onSave({ ...form, quantity: Number(form.quantity) })}
-        disabled={loading || !form.quantity}
-      >
-        {loading ? "Processing..." : form.type === "IN" ? "Add Stock" : "Remove Stock"}
+      <button style={btnStyle} onClick={() => onSave({ ...form, quantity: Number(form.quantity) })} disabled={loading || !form.quantity}>
+        Submit
       </button>
     </div>
   );
@@ -416,14 +397,11 @@ function StockForm({ product, onSave, loading }) {
 
 function Modal({ title, children, onClose }) {
   return (
-    <div style={{
-      position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 1000,
-      display: "flex", alignItems: "center", justifyContent: "center", padding: 24
-    }} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 520, padding: "1.5rem", boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div style={{ background: "#fff", borderRadius: 12, width: "100%", maxWidth: 520, padding: "1.5rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h2>
-          <button onClick={onClose} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 22, color: "#888" }}>×</button>
+          <h2 style={{ margin: 0, fontSize: 18 }}>{title}</h2>
+          <button onClick={onClose} style={{ border: "none", background: "none", fontSize: 22, cursor: "pointer" }}>×</button>
         </div>
         {children}
       </div>
@@ -431,7 +409,7 @@ function Modal({ title, children, onClose }) {
   );
 }
 
-const btnStyle = { background: "#111", color: "#fff", border: "none", borderRadius: 7, padding: "8px 18px", cursor: "pointer", fontWeight: 600, fontSize: 14 };
-const inputStyle = { width: "100%", padding: "9px 12px", border: "1px solid #e5e5e5", borderRadius: 7, fontSize: 14, outline: "none", boxSizing: "border-box", color: "#111", background: "#fff" };
-const labelStyle = { display: "block", fontSize: 12, fontWeight: 600, color: "#555", marginBottom: 5, textTransform: "uppercase", letterSpacing: "0.5px" };
-const smallBtn = (bg, color) => ({ background: bg, color, border: "none", borderRadius: 5, padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600 });
+const btnStyle = { background: "#111", color: "#fff", border: "none", borderRadius: 7, padding: "8px 18px", cursor: "pointer", fontWeight: 600 };
+const inputStyle = { width: "100%", padding: "9px 12px", border: "1px solid #e5e5e5", borderRadius: 7, boxSizing: "border-box" };
+const labelStyle = { display: "block", fontSize: 12, fontWeight: 600, marginBottom: 5 };
+const smallBtn = (bg, color) => ({ background: bg, color, border: "none", borderRadius: 5, padding: "4px 10px", cursor: "pointer", fontSize: 12 });
